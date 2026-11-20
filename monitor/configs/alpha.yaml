@@ -1,0 +1,125 @@
+# Copilot monitor: the alpha setup on elm, checked from ash (cron, every 5 minutes).
+#
+# Runs on ash on purpose: it also notices elm itself going down. Elm's
+# orchestrator and Redis listen on 127.0.0.1 only, so they are checked through
+# the gateway: /health/orchestrator asks the orchestrator, and /health/ready
+# covers MongoDB (and Redis, once the gateway change in
+# Agents/MonitoringSystem/PLAN.md "Gateway change: Redis in /health/ready" is
+# deployed).
+#
+# Secrets never go in this file: they are files under
+# ~/.config/copilot-monitor/alpha/ (chmod 600).
+#
+# Tiers: 1 = users cannot get an answer, 2 = part of the Copilot breaks,
+# 3 = BV-BRC services we do not run (alerted only after policy.tier3_alert_minutes).
+
+environment: alpha
+
+policy:
+  alert_after_failures: 2       # 2 runs in a row = 10 minutes
+  tier3_alert_minutes: 60
+  reminder_hours: 6
+  daily_summary_at: "08:00"     # local time; "" = off
+
+email:
+  enabled: true
+  smtp_host: localhost          # ash's own sendmail on port 25
+  smtp_port: 25
+  from: copilot-monitor@ash.cels.anl.gov
+  to:
+    - cucinell@anl.gov
+
+paths:
+  state: ~/bvbrc-dev/Copilot/Agents/logs/monitor/alpha/state.json
+  log_dir: ~/bvbrc-dev/Copilot/Agents/logs/monitor/alpha
+
+defaults:
+  timeout_s: 10
+
+checks:
+  # --- the alpha Copilot on elm ----------------------------------------------
+  gateway_live:
+    type: http
+    tier: 1
+    url: http://elm.cels.anl.gov:7132/copilot-api/health/live
+    expect_json: {status: ok}
+    slow_ms: 3000
+  gateway_ready:                 # MongoDB as the gateway sees it (+ Redis after the gateway change)
+    type: http
+    tier: 1
+    url: http://elm.cels.anl.gov:7132/copilot-api/health/ready
+    expect_json: {status: ready}
+    slow_ms: 3000
+  orchestrator:                  # the gateway asks 127.0.0.1:9100/health for us
+    type: http
+    tier: 1
+    url: http://elm.cels.anl.gov:7132/copilot-api/health/orchestrator
+    expect_json: {healthy: true, agents.healthy: 6}   # healthy = orchestrator answered 200, which it only does once ready
+    slow_ms: 5000
+  gowe:
+    type: http
+    tier: 1
+    url: http://elm.cels.anl.gov:7000/api/v1/health
+    expect_json:
+      status: ok
+      data.status: healthy
+      data.scheduler: running
+      data.executors.bvbrc: available
+  mcp_server:                    # TODO: host:port of the alpha MCP server; expect 401 = running, asks for sign-in
+    enabled: false
+    type: http
+    tier: 2
+    url: http://elm.cels.anl.gov:PORT/
+    expect_status: 401
+  workflow_monitor:              # job-finished poller; needs the admin's read-only URI
+    enabled: false               # turn on once ~/.config/copilot-monitor/alpha/mongo_uri exists
+    type: workflow_monitor
+    tier: 2
+    uri_file: ~/.config/copilot-monitor/alpha/mongo_uri
+    stale_minutes: 10
+    max_watch_age_hours: 72
+  disk_elm:                      # elm's /disks; needs a login to elm (not set up), so off
+    enabled: false
+    type: disk
+    tier: 2
+    path: /disks
+    degraded_pct: 98
+    down_pct: 99
+
+  # --- model server --------------------------------------------------------------
+  llm_models:
+    type: http
+    tier: 1
+    url: http://mango.cels.anl.gov:8008/v1/models
+    expect_contains: {"data[].id": Qwen3.8-27B}
+  llm_generate:
+    type: llm_generate
+    tier: 1
+    base_url: http://mango.cels.anl.gov:8008/v1
+    model: Qwen3.8-27B
+    timeout_s: 30
+    slow_ms: 10000
+
+  # --- search services the agents call --------------------------------------------
+  ragstack_helpdesk:
+    type: http
+    tier: 2
+    url: https://www.bv-brc.org/ragstack/clark/api/health
+  ragstack_literature:
+    type: http
+    tier: 2
+    url: https://www.bv-brc.org/ragstack/asm-next/api/health
+
+  # --- BV-BRC services the tools depend on -------------------------------------------
+  solr_api:
+    type: http
+    tier: 3
+    url: "https://www.bv-brc.org/api/genome/?eq(genome_id,83332.12)&select(genome_id)&limit(1)"
+    expect_contains: {"[].genome_id": "83332.12"}
+  workspace:
+    type: http
+    tier: 3
+    url: https://p3.theseed.org/services/Workspace
+    method: POST
+    body: {method: Workspace.ls, params: [{paths: [/public]}], version: "1.1", id: monitor}
+    expect_keys: [result]          # a JSON-RPC error has "error" instead

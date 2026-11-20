@@ -1,0 +1,93 @@
+# Copilot monitor: production — TEMPLATE, not run by cron.
+#
+# To start monitoring production: copy to production.yaml, fill in every
+# <placeholder>, run `--dry-run`, then add its own cron line (see README).
+# Its own environment name, state and log folder keep its emails separate
+# from alpha's ("[Copilot production] …" vs "[Copilot alpha] …").
+# Secrets go in ~/.config/copilot-monitor/production/ (chmod 600), never here.
+
+environment: production
+
+policy:
+  alert_after_failures: 2
+  tier3_alert_minutes: 60
+  reminder_hours: 6
+  daily_summary_at: "08:00"
+
+email:
+  enabled: true
+  smtp_host: localhost
+  smtp_port: 25
+  from: copilot-monitor@ash.cels.anl.gov
+  to:
+    - cucinell@anl.gov
+
+paths:
+  state: ~/bvbrc-dev/Copilot/Agents/logs/monitor/production/state.json
+  log_dir: ~/bvbrc-dev/Copilot/Agents/logs/monitor/production
+
+defaults:
+  timeout_s: 10
+
+checks:
+  gateway_live:
+    type: http
+    tier: 1
+    url: http://<gateway host>:<port>/copilot-api/health/live
+    expect_json: {status: ok}
+  gateway_ready:
+    type: http
+    tier: 1
+    url: http://<gateway host>:<port>/copilot-api/health/ready
+    expect_json: {status: ready}
+  orchestrator:
+    type: http
+    tier: 1
+    url: http://<gateway host>:<port>/copilot-api/health/orchestrator
+    expect_json: {healthy: true, agents.healthy: 6}   # healthy = orchestrator answered 200, which it only does once ready
+  gowe:
+    type: http
+    tier: 1
+    url: http://<gowe host>:<port>/api/v1/health
+    expect_json: {status: ok, data.status: healthy, data.scheduler: running, data.executors.bvbrc: available}
+  mcp_server:
+    type: http
+    tier: 2
+    url: http://<mcp host>:<port>/
+    expect_status: 401
+  workflow_monitor:
+    type: workflow_monitor
+    tier: 2
+    uri_file: ~/.config/copilot-monitor/production/mongo_uri
+  llm_models:
+    type: http
+    tier: 1
+    url: http://<model host>:<port>/v1/models
+    expect_contains: {"data[].id": <routing model>}
+  llm_generate:
+    type: llm_generate
+    tier: 1
+    base_url: http://<model host>:<port>/v1
+    model: <routing model>
+    timeout_s: 30
+    slow_ms: 10000
+  ragstack_helpdesk:
+    type: http
+    tier: 2
+    url: https://www.bv-brc.org/ragstack/<helpdesk instance>/api/health
+  ragstack_literature:
+    type: http
+    tier: 2
+    url: https://www.bv-brc.org/ragstack/<literature instance>/api/health
+  solr_api:
+    type: http
+    tier: 3
+    url: "https://www.bv-brc.org/api/genome/?eq(genome_id,83332.12)&select(genome_id)&limit(1)"
+    expect_contains: {"[].genome_id": "83332.12"}
+  workspace:
+    type: http
+    tier: 3
+    url: https://p3.theseed.org/services/Workspace
+    method: POST
+    body: {method: Workspace.ls, params: [{paths: [/public]}], version: "1.1", id: monitor}
+    expect_keys: [result]
