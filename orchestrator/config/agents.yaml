@@ -231,7 +231,8 @@ orchestrator:
   # service-builder branch). Optional: empty means the builder's tools answer
   # "not configured". MODPIPE_URL in the environment overrides it. The user's
   # token is sent there, so never point it at a server you do not run.
-  modpipe_url: ""
+  # Dev: the ModularService API on ash (bin/modpipe serve --port 12003).
+  modpipe_url: "http://ash.cels.anl.gov:12003"
 
   llm_allowed_hosts:
     - "mango.cels.anl.gov"    # vLLM: Qwen, Llama 4 Scout
