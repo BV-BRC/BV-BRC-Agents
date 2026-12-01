@@ -63,15 +63,23 @@ class TestExecuteToolGate:
             "create_group": AsyncMock(return_value={"path": "/u/home/Genome Groups/g"}),
             "edit_group": AsyncMock(return_value={"path": "/u/home/Genome Groups/g", "action": "edited"}),
             "search_data": AsyncMock(return_value={"items": []}),
+            # pipeline builder prototype: runs a saved service
+            "modpipe_run_service": AsyncMock(return_value={"submitted": True, "submission_id": "sub_2"}),
         }
 
-    # edit_group's gate plans the edit (one Workspace.get) for the question's
-    # text; these generic tests have no workspace, so skip that step.
+    # edit_group's gate plans the edit (one Workspace.get) and a service run's
+    # gate previews the run (modpipe API) for the question's text; these
+    # generic tests have neither, so skip that step.
     def _no_preview(self):
-        return patch("shared.tools._plan_group_edit_for_question", AsyncMock(return_value=(None, None)))
+        from contextlib import ExitStack
 
-    async def test_gated_tools_are_the_three_side_effecting_ones(self):
-        assert EXECUTE_ONLY_TOOLS == frozenset({"submit_gowe_job", "create_group", "edit_group"})
+        stack = ExitStack()
+        stack.enter_context(patch("shared.tools._plan_group_edit_for_question", AsyncMock(return_value=(None, None))))
+        stack.enter_context(patch("bvbrc_mcp.tools.modpipe.plan_run", AsyncMock(return_value=(None, None))))
+        return stack
+
+    async def test_gated_tools_are_the_side_effecting_ones(self):
+        assert EXECUTE_ONLY_TOOLS == frozenset({"submit_gowe_job", "create_group", "edit_group", "modpipe_run_service"})
 
     @pytest.mark.parametrize("tool", sorted(EXECUTE_ONLY_TOOLS))
     async def test_plan_mode_blocks_gated_tool(self, tool):

@@ -382,3 +382,75 @@ async def test_orchestrate_emits_pipeline_ready_with_the_card():
     assert ready[0].data["pipeline_card"]["pipeline"] == PIPELINE
     assert ready[0].data["agent"] == "service_builder"
     assert any(e.type == EventType.ORCHESTRATOR_DONE for e in events)
+
+
+# ---------------------------------------------------------------------------
+# Phase C: running a saved service (always asked; the Yes is replayed)
+# ---------------------------------------------------------------------------
+
+RUN_ARGS = {"path": "/u@patricbrc.org/home/services/asm", "version": 2,
+            "inputs": {"reads": {"srr_ids": ["SRR1"]}}, "run_name": "trial"}
+
+
+def test_the_run_tool_is_gated_always_asks_and_belongs_to_the_builder_and_the_replay():
+    from shared.tools import ALWAYS_ASK_TOOLS, EXECUTE_ONLY_TOOLS, TOOL_AGENT_ALLOWLIST
+
+    assert "modpipe_run_service" in EXECUTE_ONLY_TOOLS and "modpipe_run_service" in ALWAYS_ASK_TOOLS
+    assert TOOL_AGENT_ALLOWLIST["modpipe_run_service"] == frozenset({"service_builder", "service"})
+    names = {s["function"]["name"] for s in builder.builder_tool_schemas()}
+    assert {"modpipe_list_services", "modpipe_describe_service", "modpipe_run_service", "list_samples"} <= names
+
+
+@pytest.mark.parametrize("mode", ["plan", "execute"])
+async def test_a_run_is_asked_with_the_previewed_summary_in_either_mode(mode):
+    tool = AsyncMock(return_value={"submitted": True})
+    plan = AsyncMock(return_value=(None, "Run service 'Assembly compare' (version 2) on reads: srr ids: SRR1 -> /x/trial"))
+    with patch.dict("shared.tools.registry.TOOL_DISPATCH", {"modpipe_run_service": tool}), \
+            patch("bvbrc_mcp.tools.modpipe.plan_run", plan):
+        r = await execute_tool("modpipe_run_service", dict(RUN_ARGS), TOOL_DISPATCH, config=_cfg(execution_mode=mode))
+    assert r["blocked_by_mode"] and r["summary"].startswith("Run service 'Assembly compare' (version 2)")
+    assert tool.await_count == 0
+    assert plan.await_args.args[0] == RUN_ARGS
+
+
+async def test_a_run_that_fails_the_preview_is_an_error_not_a_question():
+    err = {"error": "This run would not pass the service's check ...", "errors": ["inputs.reads: x"]}
+    with patch("bvbrc_mcp.tools.modpipe.plan_run", AsyncMock(return_value=(err, None))):
+        r = await execute_tool("modpipe_run_service", dict(RUN_ARGS), TOOL_DISPATCH, config=_cfg())
+    assert r is err and not r.get("blocked_by_mode")
+
+
+async def test_other_agents_cannot_run_a_service():
+    r = await execute_tool("modpipe_run_service", dict(RUN_ARGS), TOOL_DISPATCH,
+                           config=SimpleNamespace(agent_key="data", execution_mode="execute"))
+    assert r.get("wrong_agent")
+
+
+async def test_the_yes_replay_runs_it_and_records_the_job():
+    from service_agent import agent as service_agent
+    from service_agent.models import AgentConfig as ServiceConfig
+    from service_agent.phases import replay as replay_mod
+
+    action = {"tool": "modpipe_run_service", "arguments": dict(RUN_ARGS),
+              "summary": "Run service 'Assembly compare' (version 2) on reads: srr ids: SRR1"}
+    ran = AsyncMock(return_value={"submitted": True, "submission_id": "sub_9", "workflow_id": "wf_9",
+                                  "output_path": "/u@patricbrc.org/home/chats/s1/trial", "runs_page": "/app/ServiceRuns"})
+    cfg = ServiceConfig(llm_base_url="http://llm", llm_api_key="k", llm_model="m",
+                        bvbrc_auth_token="un=u@patricbrc.org|tok", execution_mode="execute")
+    with patch.object(replay_mod, "execute_tool", ran), \
+            patch.object(service_agent, "classify_intent", AsyncMock(side_effect=AssertionError("no classifier"))):
+        result = await service_agent.run_agent(
+            "Start the service run exactly as you prepared it above.", config=cfg,
+            context={"execution_mode": "execute", "replay_actions": [action]})
+    assert ran.await_args.kwargs["tool_name"] == "modpipe_run_service"
+    assert ran.await_args.kwargs["arguments"] == RUN_ARGS
+    assert result.status == "completed" and result.submission_ids == ["sub_9"]
+    assert "Started **Run service 'Assembly compare'" in result.operation_message
+    assert "[Runs page](</app/ServiceRuns>)" in result.operation_message
+
+
+def test_progress_labels_for_the_service_tools():
+    assert prog.describe_tool_call("modpipe_list_services", {})[0] == "Listing your saved services"
+    assert prog.describe_tool_call("modpipe_run_service", {"path": "/u/home/services/asm"})[0] == "Preparing a run of asm"
+    assert prog.describe_result("modpipe_run_service", {}, {"blocked_by_mode": True, "error": "PLAN mode ..."}) == \
+        ("done", "waiting for your answer")

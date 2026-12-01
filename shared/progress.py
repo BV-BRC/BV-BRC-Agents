@@ -376,6 +376,12 @@ def _describe_modpipe_call(name: str, a: dict) -> tuple[str, Optional[str]]:
         return ("Listing the pipeline templates", None)
     if name == "modpipe_get_template":
         return (f"Opening the {str(a.get('template') or a.get('name') or '').replace('_', ' ')} template".replace("  ", " "), None)
+    if name == "modpipe_list_services":
+        return ("Listing your saved services", None)
+    if name == "modpipe_describe_service":
+        return (f"Reading the form of {_base(a.get('path')) or 'the service'}", None)
+    if name == "modpipe_run_service":
+        return (f"Preparing a run of {_base(a.get('path')) or 'the service'}", None)
     if name == "modpipe_validate_pipeline":
         p = a.get("pipeline")
         steps = p.get("steps") if isinstance(p, dict) else None
@@ -596,6 +602,8 @@ def _count_of(result: dict, keys: tuple) -> Optional[int]:
 
 
 def _describe_modpipe_result(name: str, r: dict) -> tuple[str, str]:
+    if r.get("blocked_by_mode"):                 # a prepared run, waiting for the Yes / No answer
+        return ("done", "waiting for your answer")
     if r.get("error") and name != "modpipe_validate_pipeline":
         return ("error", str(r["error"])[:MAX_DETAIL])
     if name == "modpipe_search_modules":
@@ -611,6 +619,13 @@ def _describe_modpipe_result(name: str, r: dict) -> tuple[str, str]:
         return ("done", _plural(n, "template") if isinstance(n, int) else "done")
     if name == "modpipe_get_template":
         return ("done", "opened")
+    if name == "modpipe_list_services":
+        n = r.get("count")
+        return ("done", _plural(n, "service") if isinstance(n, int) else "done")
+    if name == "modpipe_describe_service":
+        return ("done", f"version {r.get('version')}" if r.get("version") else "done")
+    if name == "modpipe_run_service":
+        return ("done", "started" if r.get("submitted") else "done")
     if name == "modpipe_validate_pipeline":
         if r.get("ok"):
             return ("done", "passes the check")

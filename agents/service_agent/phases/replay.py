@@ -73,6 +73,15 @@ def _submit_line(summary: str, result: dict[str, Any]) -> str:
     return f"Submitted **{summary}**.{where}{why}"
 
 
+def _service_run_line(summary: str, result: dict[str, Any]) -> str:
+    """A saved service (pipeline builder prototype) was started."""
+    out = result.get("output_path")
+    where = f" Results will be saved to `{out}`." if out else ""
+    runs = result.get("runs_page")
+    follow = f" Follow it on the [Runs page](<{runs}>)." if runs else ""
+    return f"Started **{summary}**.{where}{follow}"
+
+
 def _group_line(summary: str, result: dict[str, Any]) -> str:
     name = result.get("name") or summary
     count = result.get("count")
@@ -189,6 +198,15 @@ async def _replay(actions, config, state, headers, lines, succeeded, attempted, 
             state.auto_submitted = True
             state.persisted = True
             lines.append(_submit_line(summary, result))
+        elif tool == "modpipe_run_service":
+            sub_id = result.get("submission_id")
+            if sub_id:                      # a GoWe submission: watched like any job
+                state.workflow_id = result.get("workflow_id")
+                state.submission_id = sub_id
+                state.submission_ids.append(sub_id)
+                state.auto_submitted = True
+                state.persisted = True
+            lines.append(_service_run_line(summary, result))
         elif tool in ("create_group", "edit_group"):
             lines.append(_group_line(summary, result))
         else:

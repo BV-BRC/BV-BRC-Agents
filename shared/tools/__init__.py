@@ -17,7 +17,7 @@ from typing import Any, Dict, Optional
 import logging
 
 from bvbrc_mcp.registry import dispatch
-from bvbrc_mcp.tools.modpipe import MODPIPE_TOOL_NAMES
+from bvbrc_mcp.tools.modpipe import MODPIPE_RUN_TOOL, MODPIPE_TOOL_NAMES
 from bvbrc_mcp.results import (  # noqa: F401  (re-exported)
     is_already_submitted_result,
     is_invalid_arguments_result,
@@ -51,6 +51,8 @@ TOOL_RESULT_CHAR_LIMITS: dict[str, int] = {
     "modpipe_list_templates":    12_000,   # 18 templates ~8.7 KB
     "modpipe_get_template":      16_000,
     "modpipe_validate_pipeline": 16_000,
+    "modpipe_list_services":     12_000,   # up to 30 services
+    "modpipe_describe_service":  16_000,
 }
 
 
@@ -77,12 +79,12 @@ def result_char_limit(tool_name: str, default: int = 8000) -> int:
 # the router picked or what the LLM decided.
 logger = logging.getLogger(__name__)
 
-EXECUTE_ONLY_TOOLS: frozenset[str] = frozenset({"submit_gowe_job", "create_group", "edit_group"})
+EXECUTE_ONLY_TOOLS: frozenset[str] = frozenset({"submit_gowe_job", "create_group", "edit_group", MODPIPE_RUN_TOOL})
 
 # Gated tools that ask even in Execute mode: they change something that
 # already exists (a group's members), so the user sees the exact change
 # before it runs.  Only a replay of the approved question runs them.
-ALWAYS_ASK_TOOLS: frozenset[str] = frozenset({"edit_group"})
+ALWAYS_ASK_TOOLS: frozenset[str] = frozenset({"edit_group", MODPIPE_RUN_TOOL})
 
 # True while service_agent.phases.replay runs a set the user approved.
 REPLAY_IN_PROGRESS: ContextVar[bool] = ContextVar("replay_in_progress", default=False)
@@ -108,6 +110,9 @@ TOOL_AGENT_ALLOWLIST: Dict[str, frozenset[str]] = {
     # The pipeline builder's tools belong to it alone (prototype); the six
     # other agents never get their schemas either.
     **{name: frozenset({"service_builder"}) for name in MODPIPE_TOOL_NAMES},
+    # A service run is prepared by the builder; the Yes answer is replayed by
+    # the service agent (phases/replay.py), like every confirmed job.
+    MODPIPE_RUN_TOOL: frozenset({"service_builder", "service"}),
     # Its way to send an off-topic message to the agent that handles it.
     "pass_to_agent": frozenset({"service_builder"}),
 }
@@ -119,7 +124,7 @@ TOOL_AGENT_ALLOWLIST: Dict[str, frozenset[str]] = {
 AGENT_TOOL_SUBSETS: Dict[str, frozenset[str]] = {
     "service_builder": MODPIPE_TOOL_NAMES | frozenset({
         "workspace_browse", "get_file_metadata", "read_file_preview", "ask_clarification",
-        "pass_to_agent",
+        "pass_to_agent", "list_samples",
     }),
 }
 
@@ -192,6 +197,8 @@ def describe_blocked_action(tool_name: str, arguments: Dict[str, Any]) -> str:
         if args.get("add_ids"):
             parts.append(f"add {len(args['add_ids'])}")
         return f"{args.get('group_type') or 'group'} '{args.get('group') or 'unnamed'}': {' and '.join(parts) or 'edit'}"
+    if tool_name == MODPIPE_RUN_TOOL:
+        return f"Run service {str(args.get('path') or '').rstrip('/').rsplit('/', 1)[-1]} (version {args.get('version')})"
     return tool_name
 
 
@@ -549,6 +556,15 @@ async def execute_tool(
             edit_error, edit_summary_text = await _plan_group_edit_for_question(arguments, config, headers)
             if edit_error:
                 return edit_error
+        run_summary_text = None
+        if tool_name == MODPIPE_RUN_TOOL:
+            # Read the service and preview the run: an impossible run is an
+            # error now, and the question names the exact version and data.
+            from bvbrc_mcp.tools.modpipe import plan_run
+
+            run_error, run_summary_text = await plan_run(_safe_args(arguments), config)
+            if run_error:
+                return run_error
         role_lines: list = []
         if tool_name == "submit_gowe_job":
             role_error, role_lines = await _check_job_roles(arguments, config)
@@ -562,6 +578,8 @@ async def execute_tool(
             await _add_group_preview(result, arguments, config, headers)
         elif tool_name == "edit_group" and edit_summary_text:
             result["summary"] = edit_summary_text
+        elif tool_name == MODPIPE_RUN_TOOL and run_summary_text:
+            result["summary"] = run_summary_text
         return result
 
     # Inject config and headers if the tool accepts them.  In place, as
