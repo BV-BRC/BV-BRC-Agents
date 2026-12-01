@@ -68,6 +68,11 @@ class AgentRegistry:
     def agent_keys(self) -> list[str]:
         return list(self._agents.keys())
 
+    @property
+    def routable_keys(self) -> list[str]:
+        """Agents the router may pick (``routable: false`` ones only run when pinned)."""
+        return [k for k, a in self._agents.items() if getattr(a.config, "routable", True)]
+
     # --- Discovery ---
 
     async def discover_all(self) -> AsyncGenerator[Event, None]:
@@ -234,7 +239,7 @@ class AgentRegistry:
 
         entries = []
         for agent in self._agents.values():
-            if agent.is_healthy:
+            if agent.is_healthy and getattr(agent.config, "routable", True):
                 entries.append(agent.catalog_entry())
 
         if not entries:

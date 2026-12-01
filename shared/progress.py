@@ -61,6 +61,7 @@ AGENT_LABELS = {
     "helpdesk": "Looking up documentation",
     "analysis": "Reading job results",
     "planning": "Planning",
+    "service_builder": "Building a pipeline",
 }
 
 MAX_LABEL = 140
@@ -357,7 +358,37 @@ def describe_tool_call(name: str, args: Optional[dict]) -> tuple[str, Optional[s
         return (f"Running {name.replace('_', ' ')}", None)
 
 
+def _describe_modpipe_call(name: str, a: dict) -> tuple[str, Optional[str]]:
+    """Labels for the pipeline builder's tools (modpipe prototype)."""
+    if name == "modpipe_search_modules":
+        bits = [b for b in (
+            _quote(a.get("text")) if a.get("text") else "",
+            f"in {str(a['category']).replace('_', ' ')}" if a.get("category") else "",
+            f"that take {a['consumes']}" if a.get("consumes") else "",
+            f"that produce {a['produces']}" if a.get("produces") else "",
+        ) if b]
+        return ("Looking for tool modules " + " ".join(bits) if bits else "Looking through the tool modules", None)
+    if name == "modpipe_describe_modules":
+        return (f"Reading the details of {_ids(a.get('modules'), 4) or 'the modules'}", None)
+    if name == "modpipe_next_modules":
+        return (f"Finding tools that can take {a.get('output') or 'this output'}", None)
+    if name == "modpipe_list_templates":
+        return ("Listing the pipeline templates", None)
+    if name == "modpipe_get_template":
+        return (f"Opening the {str(a.get('template') or a.get('name') or '').replace('_', ' ')} template".replace("  ", " "), None)
+    if name == "modpipe_validate_pipeline":
+        p = a.get("pipeline")
+        steps = p.get("steps") if isinstance(p, dict) else None
+        n = len(steps) if isinstance(steps, dict) else None
+        return ("Checking the pipeline", _plural(n, "step") if n else None)
+    return ("Working on the pipeline", None)
+
+
 def _describe_tool_call(name: str, a: dict) -> tuple[str, Optional[str]]:
+    if name == "pass_to_agent":
+        return (f"Passing this to: {agent_label(a.get('agent') or '')}", None)
+    if name.startswith("modpipe_"):
+        return _describe_modpipe_call(name, a)
     if name == "search_data":
         coll = _collection(a.get("collection"))
         what = humanize_query(a.get("query"))
@@ -564,6 +595,31 @@ def _count_of(result: dict, keys: tuple) -> Optional[int]:
     return None
 
 
+def _describe_modpipe_result(name: str, r: dict) -> tuple[str, str]:
+    if r.get("error") and name != "modpipe_validate_pipeline":
+        return ("error", str(r["error"])[:MAX_DETAIL])
+    if name == "modpipe_search_modules":
+        n = r.get("count")
+        return ("done", _plural(n, "module") if isinstance(n, int) else "done")
+    if name == "modpipe_describe_modules":
+        return ("done", _plural(len(r.get("modules") or []), "module"))
+    if name == "modpipe_next_modules":
+        n = len(r.get("fits") or []) + len(r.get("fits_after_converter") or [])
+        return ("done", _plural(n, "matching input"))
+    if name == "modpipe_list_templates":
+        n = r.get("count")
+        return ("done", _plural(n, "template") if isinstance(n, int) else "done")
+    if name == "modpipe_get_template":
+        return ("done", "opened")
+    if name == "modpipe_validate_pipeline":
+        if r.get("ok"):
+            return ("done", "passes the check")
+        if r.get("errorType"):
+            return ("error", str(r.get("error") or "the check could not run")[:MAX_DETAIL])
+        return ("done", _plural(len(r.get("errors") or []), "problem") + " to fix")
+    return ("done", "done")
+
+
 def describe_result(name: str, args: Optional[dict], result: Any) -> tuple[str, str]:
     """(status, text) for a finished tool call: status is done or error."""
     try:
@@ -578,6 +634,8 @@ def _describe_result(name: str, a: dict, r: Any) -> tuple[str, str]:
 
     if r.get("handoff_to"):
         return ("done", f"handing over to: {agent_label(r['handoff_to'])}")
+    if name.startswith("modpipe_"):
+        return _describe_modpipe_result(name, r)
     if r.get("blocked_by_mode"):
         return ("done", "prepared, waiting for your answer")
     if r.get("already_submitted"):

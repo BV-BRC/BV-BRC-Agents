@@ -122,6 +122,23 @@ def gowe_url() -> str | None:
     return _GOWE_URL or os.environ.get("GOWE_URL", "").strip() or None
 
 
+# ModularService (modpipe) API for the pipeline builder agent, set once at
+# startup like the GoWe server (agents.yaml orchestrator.modpipe_url /
+# MODPIPE_URL). Optional: unset, the builder's tools answer "not configured".
+_MODPIPE_URL: str | None = None
+
+
+def set_modpipe_url(url: str | None) -> None:
+    """Set the modpipe API every agent run uses (orchestrator startup)."""
+    global _MODPIPE_URL
+    _MODPIPE_URL = (url or "").strip() or None
+
+
+def modpipe_url() -> str | None:
+    """The configured modpipe API, or None when nothing is configured."""
+    return _MODPIPE_URL or os.environ.get("MODPIPE_URL", "").strip() or None
+
+
 def _build_config_kwargs(
     auth_token: Optional[str],
     ctx: dict[str, Any],
@@ -168,6 +185,11 @@ def _build_config_kwargs(
     configured_gowe = gowe_url()
     if configured_gowe:
         config_kwargs["gowe_url"] = configured_gowe
+
+    # modpipe API: from startup config only (see set_modpipe_url), never ctx.
+    configured_modpipe = modpipe_url()
+    if configured_modpipe:
+        config_kwargs["modpipe_url"] = configured_modpipe
 
     # Forward session context for session-based workspace output paths.
     # submit_gowe_job uses these to rewrite output_path under
@@ -731,6 +753,38 @@ async def _run_planning_agent(
     return _with_blocked_actions(response, result)
 
 
+async def _run_service_builder_agent(
+    query: str,
+    config_kwargs: dict[str, Any],
+    ctx: dict[str, Any],
+    progress_callback,
+) -> Dict[str, Any]:
+    """Import and run the pipeline builder agent (modpipe prototype)."""
+    from service_builder_agent.agent import run_agent
+    from service_builder_agent.models import AgentConfig
+
+    config = AgentConfig(**config_kwargs)
+    result = await run_agent(
+        query=query,
+        config=config,
+        context=ctx,
+        progress_callback=progress_callback,
+    )
+
+    response: Dict[str, Any] = {
+        "answer": result.answer,
+        "status": result.status,
+        "sources": result.sources,
+        "iterations_used": result.iterations_used,
+        "elapsed_seconds": result.elapsed_seconds,
+        "tool_trace": _build_tool_trace(result),
+        "known_links": _known_links(result),
+    }
+    if result.pipeline_card:
+        response["pipeline_card"] = result.pipeline_card
+    return _with_blocked_actions(response, result)
+
+
 def _handoff_response(agent_type: str, slot: dict[str, Any], response: Any) -> Dict[str, Any]:
     """Result for a run that handed the turn to another agent (F1).
 
@@ -763,6 +817,7 @@ _AGENT_RUNNERS: dict[str, Callable] = {
     "helpdesk": _run_helpdesk_agent,
     "analysis": _run_analysis_agent,
     "planning": _run_planning_agent,
+    "service_builder": _run_service_builder_agent,
 }
 
 

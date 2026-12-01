@@ -293,10 +293,13 @@ def _parse_routing_response(
             )
         task = query
 
-        # Validate agent exists
-        if agent_key not in registry.agents:
+        # Validate agent exists and may be picked by the router (an agent
+        # with routable: false runs only when a request pins it).
+        routable = getattr(registry, "routable_keys", None)
+        routable = routable if isinstance(routable, list) else registry.agent_keys
+        if agent_key not in routable:
             # Try to find a close match
-            for key in registry.agent_keys:
+            for key in routable:
                 if key in agent_key or agent_key in key:
                     agent_key = key
                     break

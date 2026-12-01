@@ -1074,6 +1074,10 @@ _HANDOFF_INSTRUCTIONS = {
         "reconnaissance already done; do not repeat it. Create the plan "
         "with create_plan."
     ),
+    "pass_to_agent": (
+        "Answer the user's message yourself, as if it had come to you first. "
+        "The pipeline builder did nothing for it."
+    ),
 }
 
 
@@ -1088,13 +1092,24 @@ def format_handoff(context: dict[str, Any] | None) -> str:
     if not isinstance(handoff, dict) or not handoff.get("from"):
         return ""
     tool = handoff.get("tool") or ""
-    lines = [
-        "=== HANDOFF ===",
-        f"The {handoff['from']} agent started on the user's message and passed "
-        f"it to you because only you can run `{tool}`. The user has not seen "
-        "anything from that agent; answer the user's message yourself.",
-    ]
     args = handoff.get("arguments")
+    if tool == "pass_to_agent":
+        reason = str((args or {}).get("reason") or "").strip()
+        lines = [
+            "=== HANDOFF ===",
+            f"The {handoff['from']} agent received the user's message and passed it "
+            "to you because it is not about building a tool chain. The user has not "
+            "seen anything from that agent."
+            + (f" Its note: {reason[:300]}" if reason else ""),
+        ]
+        args = None
+    else:
+        lines = [
+            "=== HANDOFF ===",
+            f"The {handoff['from']} agent started on the user's message and passed "
+            f"it to you because only you can run `{tool}`. The user has not seen "
+            "anything from that agent; answer the user's message yourself.",
+        ]
     if args:
         prepared = json.dumps(args, default=str)
         if len(prepared) > 3000:

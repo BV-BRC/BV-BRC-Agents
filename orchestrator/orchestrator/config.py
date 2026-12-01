@@ -52,6 +52,12 @@ class AgentConfig(BaseModel):
     # the service agent's intent classifier.
     disable_thinking: bool = False
     disable_thinking_classifier: bool = False
+    # False: the router never picks this agent and it is left out of the
+    # routing catalog; it runs only when a request pins it (target_agent).
+    # The pipeline builder (prototype) is reached by the chat's Builder
+    # button this way, so the router never has to tell "build a tool chain"
+    # from "run a service".
+    routable: bool = True
 
     @model_validator(mode="after")
     def _require_endpoint_for_mcp(self) -> "AgentConfig":
@@ -125,6 +131,11 @@ class OrchestratorConfig(BaseModel):
     # instance's GoWe.
     gowe_url: str = ""
 
+    # ModularService (modpipe) API for the pipeline builder agent (prototype,
+    # service-builder branch). MODPIPE_URL overrides the yaml value. Optional:
+    # empty means the builder's tools answer "not configured".
+    modpipe_url: str = ""
+
     @classmethod
     def from_yaml(cls, path: str | Path) -> OrchestratorConfig:
         """Load configuration from a YAML file."""
@@ -147,6 +158,9 @@ class OrchestratorConfig(BaseModel):
         gowe_env = os.environ.get("GOWE_URL", "").strip()
         if gowe_env:
             settings = {**settings, "gowe_url": gowe_env}
+        modpipe_env = os.environ.get("MODPIPE_URL", "").strip()
+        if modpipe_env:
+            settings = {**settings, "modpipe_url": modpipe_env}
         return cls(agents=agents, **settings)
 
     @classmethod

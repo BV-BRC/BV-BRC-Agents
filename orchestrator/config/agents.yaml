@@ -154,6 +154,29 @@ agents:
     chat_tool_params:
       agent_type: "planning"
 
+  service_builder:
+    name: "Pipeline Builder Agent"
+    description: >
+      Builds a custom pipeline -- a reusable service -- out of individual
+      bioinformatics tool modules (read trimming, assembly, mapping, variant
+      calling, alignment, tree building, ...) from the ModularService catalog,
+      checks it, and returns it for the user to open in the BV-BRC builder and
+      save. It never runs jobs and never searches BV-BRC data. Prototype
+      (service-builder branch).
+    # Never picked by the router: the chat's Builder button pins it (the
+    # gateway sends target_agent service_builder for a builder-mode session).
+    routable: false
+    protocol: "inprocess"
+    capabilities:
+      - pipeline_building
+      - service_design
+      - tool_module_lookup
+    max_iterations: 1000
+    timeout_seconds: 300
+    auth_token_env: "BV_BRC_AUTH_TOKEN"
+    chat_tool_params:
+      agent_type: "service_builder"
+
 # Orchestrator-level settings
 orchestrator:
   mcp_connect_timeout: 10
@@ -203,6 +226,12 @@ orchestrator:
   # job monitor has its own setting (config.json workflow_monitor.gowe_url);
   # the two must point at the same server.
   gowe_url: "http://140.221.78.67:12007"
+
+  # ModularService (modpipe) API for the pipeline builder agent (prototype,
+  # service-builder branch). Optional: empty means the builder's tools answer
+  # "not configured". MODPIPE_URL in the environment overrides it. The user's
+  # token is sent there, so never point it at a server you do not run.
+  modpipe_url: ""
 
   llm_allowed_hosts:
     - "mango.cels.anl.gov"    # vLLM: Qwen, Llama 4 Scout

@@ -402,7 +402,11 @@ async def test_too_many_does_not_dry_run():
 def test_32_tools_with_matching_schema_and_dispatch_names():
     names = [s["function"]["name"] for s in ALL_TOOL_SCHEMAS]
     assert len(names) == len(set(names)) == 32
-    assert set(names) == set(TOOL_DISPATCH) and len(TOOL_DISPATCH) == 32
+    # The dispatch table also holds the pipeline builder's tools, whose
+    # schemas only that agent gets (test_service_builder.py).
+    from bvbrc_mcp.tools.modpipe import MODPIPE_TOOL_NAMES
+    builder_only = MODPIPE_TOOL_NAMES | {"pass_to_agent"}
+    assert set(names) | builder_only == set(TOOL_DISPATCH) and len(TOOL_DISPATCH) == 32 + len(builder_only)
     assert "edit_group" in names
     assert "rerun_jobs" in names
 

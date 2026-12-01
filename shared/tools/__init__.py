@@ -17,6 +17,7 @@ from typing import Any, Dict, Optional
 import logging
 
 from bvbrc_mcp.registry import dispatch
+from bvbrc_mcp.tools.modpipe import MODPIPE_TOOL_NAMES
 from bvbrc_mcp.results import (  # noqa: F401  (re-exported)
     is_already_submitted_result,
     is_invalid_arguments_result,
@@ -43,6 +44,13 @@ TOOL_RESULT_CHAR_LIMITS: dict[str, int] = {
     "rerun_jobs":        24_000,   # up to 10 prepared jobs with their full inputs
     "prepare_batch":     24_000,   # same
     "list_samples":      24_000,   # up to ~100 samples with full read paths
+    # Pipeline builder (modpipe prototype)
+    "modpipe_search_modules":    12_000,   # up to 25 compact rows
+    "modpipe_describe_modules":  24_000,   # up to 8 modules, ~1.7 KB each
+    "modpipe_next_modules":      12_000,
+    "modpipe_list_templates":    12_000,   # 18 templates ~8.7 KB
+    "modpipe_get_template":      16_000,
+    "modpipe_validate_pipeline": 16_000,
 }
 
 
@@ -97,7 +105,43 @@ TOOL_AGENT_ALLOWLIST: Dict[str, frozenset[str]] = {
     "rerun_jobs": frozenset({"service"}),
     # D4 Phase 4: same reason; list_samples (read-only) stays with everyone.
     "prepare_batch": frozenset({"service"}),
+    # The pipeline builder's tools belong to it alone (prototype); the six
+    # other agents never get their schemas either.
+    **{name: frozenset({"service_builder"}) for name in MODPIPE_TOOL_NAMES},
+    # Its way to send an off-topic message to the agent that handles it.
+    "pass_to_agent": frozenset({"service_builder"}),
 }
+
+# Agents that may call only a closed set of tools, whatever the model asks
+# for.  Agents not listed here may call any tool (subject to the allowlist
+# above).  The pipeline builder builds pipelines: catalog lookups, the check,
+# workspace reading and the questions card -- no data, job, group or plan tools.
+AGENT_TOOL_SUBSETS: Dict[str, frozenset[str]] = {
+    "service_builder": MODPIPE_TOOL_NAMES | frozenset({
+        "workspace_browse", "get_file_metadata", "read_file_preview", "ask_clarification",
+        "pass_to_agent",
+    }),
+}
+
+
+def tool_names_for_agent(agent_key: Optional[str]) -> Optional[frozenset[str]]:
+    """The closed tool set of *agent_key*, or None when it may call any tool."""
+    return AGENT_TOOL_SUBSETS.get(agent_key or "")
+
+
+def outside_tool_set_result(tool_name: str, agent_key: str) -> Dict[str, Any]:
+    """Refusal for a tool outside an agent's closed tool set."""
+    return {
+        "error": (
+            f"{tool_name} is not one of your tools, so nothing was run. Use only the "
+            "tools you were given. If the message is about something other than "
+            "building a tool chain (a data search, a job, a group), call pass_to_agent "
+            "with the agent that handles it."
+        ),
+        "wrong_agent": True,
+        "tool": tool_name,
+        "agent": agent_key,
+    }
 
 PLAN_MODE_BLOCKED_MESSAGE = (
     "This chat session is in PLAN mode, so {tool} was NOT executed and "
@@ -370,6 +414,11 @@ def handoff_target(tool_name: str, config: Any) -> Optional[str]:
     agent_key = getattr(config, "agent_key", None)
     if not target or not agent_key or getattr(config, "handoff_from", None):
         return None
+    # An agent with a closed tool set (the pipeline builder) is not handed off
+    # by a call to another agent's tool: it has none of those schemas, and the
+    # call is refused.  It hands off explicitly with pass_to_agent.
+    if agent_key in AGENT_TOOL_SUBSETS:
+        return None
     if tool_name == "create_plan":
         return target if agent_key != "planning" else None
     allowed = TOOL_AGENT_ALLOWLIST.get(tool_name)
@@ -468,6 +517,9 @@ async def execute_tool(
         return handoff_result(tool_name, arguments, target)
 
     agent_key = getattr(config, "agent_key", None)
+    subset = tool_names_for_agent(agent_key)
+    if subset is not None and tool_name not in subset:
+        return outside_tool_set_result(tool_name, agent_key)
     allowed_agents = TOOL_AGENT_ALLOWLIST.get(tool_name)
     if agent_key and allowed_agents is not None and agent_key not in allowed_agents:
         return wrong_agent_result(tool_name, agent_key)

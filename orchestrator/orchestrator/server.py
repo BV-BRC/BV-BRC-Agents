@@ -145,6 +145,11 @@ def _build_lifespan(
         from shared.agent_dispatch import set_gowe_url
         set_gowe_url(config.gowe_url)
         logger.info("GoWe server: %s", config.gowe_url)
+        # modpipe API for the pipeline builder (optional; prototype).
+        from shared.agent_dispatch import set_modpipe_url
+        set_modpipe_url(config.modpipe_url)
+        if config.modpipe_url.strip():
+            logger.info("modpipe API: %s", config.modpipe_url)
 
         if not config.llm_allowed_hosts:
             logger.warning(

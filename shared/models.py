@@ -114,6 +114,12 @@ class BaseAgentConfig(BaseModel):
     # return an error instead of calling another deployment's server.
     gowe_url: str | None = None
 
+    # ModularService (modpipe) API for the pipeline builder agent (prototype,
+    # service-builder branch). Set by dispatch_agent from the orchestrator's
+    # modpipe_url (agents.yaml / MODPIPE_URL), never from the request: the
+    # user's token is sent there. None: the modpipe tools say "not configured".
+    modpipe_url: str | None = None
+
     # Literature RAG retrieval (RAGStack API)
     literature_rag_url: str = "https://www.bv-brc.org/ragstack/asm-next/api"
     literature_rag_timeout_seconds: int = 45
