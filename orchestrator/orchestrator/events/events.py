@@ -48,6 +48,11 @@ class EventType(str, Enum):
     # UI can offer "switch to Execute mode and run".
     EXECUTION_BLOCKED = "execution_blocked"
 
+    # --- Pipeline builder (modpipe prototype) ---
+    # The builder checked a pipeline: carries its pipeline_card so the
+    # gateway can attach a card with "Open in builder".
+    PIPELINE_READY = "pipeline_ready"
+
     # --- Planning agent ---
     ASK_QUESTIONS = "ask_questions"
     PLAN_CREATED = "plan_created"

@@ -306,6 +306,21 @@ async def _orchestrate(
                 )
 
         # ------------------------------------------------------------------
+        # 3a-pipeline. PIPELINE_READY: the pipeline builder checked a
+        #     pipeline (modpipe prototype).  The gateway stores a "pipeline"
+        #     card whose Open in builder button loads it in the builder page.
+        # ------------------------------------------------------------------
+        for ar in agent_results:
+            card = ar.get("pipeline_card")
+            if isinstance(card, dict) and isinstance(card.get("pipeline"), dict):
+                yield Event(
+                    type=EventType.PIPELINE_READY,
+                    agent_name=ar.get("agent"),
+                    data={"agent": ar.get("agent"), "pipeline_card": card},
+                )
+                break
+
+        # ------------------------------------------------------------------
         # 3a''. A plan step's question answered Yes (D4 Phase 3): the replay
         #       ran the step's prepared actions, so the step is complete
         #       (or failed).  Jobs put the plan in its waiting state; a

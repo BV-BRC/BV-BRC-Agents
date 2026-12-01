@@ -208,36 +208,40 @@ async def _run(replies, check=CHECK_OK):
     return state, validate
 
 
-async def test_the_checked_pipeline_is_attached_below_the_answer():
+async def test_the_checked_pipeline_goes_on_the_card_not_in_the_answer():
     state, validate = await _run([
         _reply("Checking the pipeline.", [("modpipe_validate_pipeline", {"pipeline": PIPELINE})]),
-        _reply("It trims the reads with fastp, then assembles them with SPAdes."),
+        _reply("\n\nIt trims the reads with fastp, then assembles them with SPAdes."),
     ])
     result = state.to_result()
     assert validate.await_count == 1
-    assert result.answer.startswith("It trims the reads")
-    assert "**Pipeline** (passes the check)" in result.answer
-    block = result.answer.split("```json\n", 1)[1].rsplit("\n```", 1)[0]
-    assert json.loads(block) == PIPELINE                      # exactly what the check saw
+    assert result.answer == "It trims the reads with fastp, then assembles them with SPAdes."
+    assert "```json" not in result.answer
     card = result.pipeline_card
+    assert card["pipeline"] == PIPELINE                       # exactly what the check saw
     assert card["chain"] == "trim:fastp -> assemble:spades" and card["check"]["ok"]
     assert card["inputs"] == {"reads": "reads.short.paired"} and card["options"] == ["assemble.params.mode"]
 
 
-async def test_a_failing_last_check_is_labelled_a_draft():
+async def test_a_failing_last_check_still_gives_a_card_with_its_problems():
     bad = {**CHECK_OK, "ok": False, "errors": ["steps.assemble.in.reads: type mismatch"]}
     state, _ = await _run([
         _reply("", [("modpipe_validate_pipeline", {"pipeline": PIPELINE})]),
         _reply("One connection is still wrong."),
     ], check=bad)
-    answer = state.to_result().answer
-    assert "**Pipeline draft** (does not pass the check yet: 1 problem)" in answer
+    card = state.to_result().pipeline_card
+    assert card["check"] == {"ok": False, "errors": ["steps.assemble.in.reads: type mismatch"], "warnings": []}
 
 
-async def test_no_pipeline_is_attached_to_a_question_or_without_a_check():
+async def test_no_card_for_a_question_or_without_a_check():
+    from shared.models import ToolCall, ToolExecution
+
     state = AgentState(query="q")
+    state.tool_executions.append(ToolExecution(
+        tool_call=ToolCall(id="c", name="modpipe_validate_pipeline", arguments={"pipeline": PIPELINE}),
+        result=CHECK_OK))
     state.final_answer, state.status = "Which reads do you have?", "needs_input"
-    assert "```json" not in state.to_result().answer
+    assert state.to_result().pipeline_card is None
     state = AgentState(query="q")
     state.final_answer, state.status = "The catalog has no module for that.", "completed"
     result = state.to_result()
@@ -268,7 +272,7 @@ async def test_dispatch_agent_returns_the_card():
             "service_builder", "build it",
             {"llm_override": {"base_url": "http://llm", "api_key": "k", "model": "m"}}, "un=u|sig=s")
     assert out["status"] == "completed" and out["pipeline_card"]["check"]["ok"]
-    assert "```json" in out["answer"]
+    assert out["answer"] == "Done."
 
 
 # ---------------------------------------------------------------------------
@@ -330,3 +334,51 @@ def test_the_receiving_agent_is_told_why_without_the_wrong_wording():
     assert "not about building a tool chain" in text and "wants AMR genomes" in text
     assert "only you can run" not in text and "prepared this call" not in text
     assert "as if it had come to you first" in text
+
+
+# ---------------------------------------------------------------------------
+# The card reaches the chat: orchestrate() emits PIPELINE_READY
+# ---------------------------------------------------------------------------
+
+
+async def test_orchestrate_emits_pipeline_ready_with_the_card():
+    from mcp.types import Tool as McpTool
+
+    from orchestrator.config import AgentConfig as OrchAgentConfig, OrchestratorConfig
+    from orchestrator.events.events import EventType
+    from orchestrator.events.stream import collect_events
+    from orchestrator.llm.client import LLMClient
+    from orchestrator.models import OrchestratorRequest
+    from orchestrator.orchestrate import orchestrate
+    from orchestrator.registry.agent_handle import AgentHandle
+    from orchestrator.registry.agent_registry import AgentRegistry
+
+    config = OrchestratorConfig(
+        agents={"service_builder": OrchAgentConfig(
+            name="Pipeline Builder Agent", description="Builds tool chains.",
+            endpoint="http://localhost:8053", routable=False)},
+        health_check_interval=0, routing_model="m", routing_base_url="http://x", routing_api_key="k",
+    )
+    registry = AgentRegistry(config)
+    handle = AgentHandle("service_builder", config.agents["service_builder"])
+    handle._healthy = True
+    handle._tools = [McpTool(name="agent_chat", description="Chat", inputSchema={})]
+    registry._agents["service_builder"] = handle
+
+    from service_builder_agent.models import pipeline_card
+    card = pipeline_card(PIPELINE, CHECK_OK)
+    handle.call_tool = AsyncMock(return_value={
+        "answer": "It trims and assembles.", "status": "completed", "sources": [],
+        "iterations_used": 3, "elapsed_seconds": 1.0, "tool_trace": [], "pipeline_card": card,
+    })
+    llm = MagicMock(spec=LLMClient)
+    llm.complete = AsyncMock(return_value="unused")
+
+    request = OrchestratorRequest(query="build it", target_agent="service_builder")
+    events = await collect_events(orchestrate(request, registry, llm))
+
+    ready = [e for e in events if e.type == EventType.PIPELINE_READY]
+    assert len(ready) == 1
+    assert ready[0].data["pipeline_card"]["pipeline"] == PIPELINE
+    assert ready[0].data["agent"] == "service_builder"
+    assert any(e.type == EventType.ORCHESTRATOR_DONE for e in events)

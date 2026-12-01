@@ -61,18 +61,6 @@ def pipeline_card(pipeline: dict, check: dict) -> dict[str, Any]:
     }
 
 
-def pipeline_block(card: dict[str, Any]) -> str:
-    """The checked pipeline as it is attached below the answer."""
-    check = card["check"]
-    if check["ok"]:
-        head = "**Pipeline** (passes the check)"
-    else:
-        n = len(check["errors"])
-        head = f"**Pipeline draft** (does not pass the check yet: {n} problem{'s' if n != 1 else ''})"
-    body = json.dumps(card["pipeline"], indent=2)
-    return f"{head}\n\n```json\n{body}\n```"
-
-
 class AgentState(BaseAgentState):
     """State of one builder run."""
 
@@ -82,12 +70,13 @@ class AgentState(BaseAgentState):
         checked = last_checked_pipeline(self)
         if checked:
             card = pipeline_card(*checked)
-        answer = self.final_answer or ""
-        # The pipeline is attached by code, not retyped by the model, so the
-        # JSON the user copies is exactly the one the check saw. Not on a
-        # turn that ends with a question.
-        if card and self.status == "completed":
-            answer = f"{answer.rstrip()}\n\n{pipeline_block(card)}" if answer.strip() else pipeline_block(card)
+        # The checked pipeline reaches the user as a card under the answer
+        # (pipeline_card -> PIPELINE_READY -> the chat's pipeline card with
+        # Open in builder), built from the call the check saw, never retyped
+        # by the model.  The answer itself is only the explanation.
+        answer = (self.final_answer or "").strip()
+        if card and self.status != "completed":
+            card = None                         # a turn that ends with a question shows no card
         return AgentResult(
             answer=answer,
             status=self.status,
