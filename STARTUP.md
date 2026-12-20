@@ -14,9 +14,7 @@ cd bvbrc-agents
 
 This creates the orchestrator virtual environment and installs its dependencies, including **bvbrc-mcp**, the package that holds the BV-BRC tools the agents use. By default it installs a `bvbrc-mcp` checkout next to this repo (`../bvbrc-mcp`) in editable mode; set `BVBRC_MCP_SOURCE` to a pip spec (for example a pinned git tag) for a deployment.
 
-You also need to provide a BV-BRC auth token. Either:
-- Set `BV_BRC_AUTH_TOKEN` in your environment, or
-- Place an `auth_token.txt` file in `orchestrator/`
+You also need the secret shared with the gateway (`~/.copilot_internal_key`, or `COPILOT_INTERNAL_KEY` / `COPILOT_INTERNAL_KEY_FILE`) and a GoWe address (`GOWE_URL`, or `orchestrator.gowe_url` in `agents.yaml`); the orchestrator refuses to start without them. No BV-BRC operator token is used: each request carries the signed-in user's token.
 
 ## Startup
 
