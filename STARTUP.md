@@ -7,7 +7,7 @@ All paths below are relative to the `bvbrc-agents/` repo root.
 ## First-time setup
 
 ```bash
-git clone git@github.com:cucinellclark/bvbrc-agents.git
+git clone git@github.com:BV-BRC/BV-BRC-Agents.git bvbrc-agents
 cd bvbrc-agents
 ./setup.sh
 ```

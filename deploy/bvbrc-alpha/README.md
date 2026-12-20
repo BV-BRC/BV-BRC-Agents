@@ -82,7 +82,7 @@ K=/disks/p3/GoWeServer/copilot_internal_key
 
 ```bash
 mkdir -p $H/logs $M && cd $H
-git clone -b alpha-hardening https://github.com/cucinellclark/bvbrc-agents.git
+git clone -b alpha-hardening https://github.com/BV-BRC/BV-BRC-Agents.git bvbrc-agents
 git -C bvbrc-agents checkout --detach 0595a61
 git clone -b alpha-hardening https://github.com/cucinellclark/BV-BRC-Copilot-API.git
 git -C BV-BRC-Copilot-API checkout --detach c1404267

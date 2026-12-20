@@ -465,7 +465,7 @@ The `self_evolving_agents/` directory lives inside the `bvbrc-agents` repo.
 All target paths in `evolution_config.yaml` are relative to the `bvbrc-agents/` root.
 
 ```
-bvbrc-agents/                          # Repo: git@github.com:cucinellclark/bvbrc-agents.git
+bvbrc-agents/                          # Repo: git@github.com:BV-BRC/BV-BRC-Agents.git
 ├── agents/
 │   ├── data_agent/                    # Data retrieval agent
 │   ├── service_agent/                 # Service agent (3-phase workflow)
