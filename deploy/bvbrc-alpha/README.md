@@ -86,7 +86,7 @@ git clone -b alpha-hardening https://github.com/BV-BRC/BV-BRC-Agents.git bvbrc-a
 git -C bvbrc-agents checkout --detach 0595a61
 git clone -b alpha-hardening https://github.com/cucinellclark/BV-BRC-Copilot-API.git
 git -C BV-BRC-Copilot-API checkout --detach c1404267
-cd $M && git clone -b v0.1.0 https://github.com/cucinellclark/bvbrc-mcp.git
+cd $M && git clone -b v0.1.0 https://github.com/BV-BRC/BV-BRC-MCP.git bvbrc-mcp
 
 for r in $H/bvbrc-agents $H/BV-BRC-Copilot-API $M/bvbrc-mcp; do echo "$r $(git -C $r log --oneline -1)"; done
 ```

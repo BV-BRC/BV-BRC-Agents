@@ -12,7 +12,7 @@
 #       Where bvbrc-mcp comes from. Default: a bvbrc-mcp checkout next to this
 #       repo (../bvbrc-mcp), installed editable, for development. For a
 #       deployment use a pinned release, e.g.
-#       "bvbrc-mcp @ git+https://github.com/cucinellclark/bvbrc-mcp@vX.Y.Z".
+#       "bvbrc-mcp @ git+https://github.com/BV-BRC/BV-BRC-MCP@vX.Y.Z".
 #
 # Prerequisites:
 #   - Python 3.11
