@@ -1,8 +1,7 @@
 """Prompt regression tests.
 
 Verify that all prompt files are importable and contain expected content.
-These tests catch syntax errors, missing sections, and accidental deletions
-introduced by the self-evolving prompt system.
+These tests catch syntax errors, missing sections, and accidental deletions.
 
 These tests require sys.path entries for the agent packages and shared
 modules, since they live outside the orchestrator package.
